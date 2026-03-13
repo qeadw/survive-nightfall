@@ -55,6 +55,17 @@
         <button id="close-pet" class="menu-btn">Close (ESC)</button>
     </div>
 
+    <!-- Pause Menu -->
+    <div id="pause-menu" class="menu hidden">
+        <h3>Paused</h3>
+        <div style="display:flex;flex-direction:column;gap:8px;margin-top:12px;">
+            <button class="menu-btn" id="pause-resume">Resume</button>
+            <button class="menu-btn" id="pause-save" style="background:linear-gradient(135deg,#2ecc71,#27ae60)">Save Game</button>
+            <button class="menu-btn" id="pause-delete" style="background:linear-gradient(135deg,#e74c3c,#c0392b)">Delete Save</button>
+        </div>
+        <p class="hint" style="margin-top:12px">Auto-saves at dawn and dusk</p>
+    </div>
+
     <!-- Death Screen -->
     <div id="death-screen" class="hidden">
         <h1>YOU DIED</h1>
@@ -69,7 +80,9 @@
     <div id="instructions">
         <h2>Survive Nightfall</h2>
         <p>WASD - Move | Mouse - Aim | Click - Attack/Harvest</p>
-        <p>1-5 - Hotbar | E - Upgrade Menu | B - Build | P - Pets</p>
+        <p>1-5 - Hotbar | B - Build | P - Pets | Q - Use Salve</p>
+        <p>F - Craft at Bench | ESC - Pause/Save</p>
+        <p>Build a Crafting Bench to upgrade tools & craft equipment!</p>
         <p>Harvest resources by day, survive the night!</p>
         <button id="start-btn" class="menu-btn">Start Game</button>
     </div>

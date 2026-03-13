@@ -2,24 +2,25 @@
 
 // ==================== CONFIG ====================
 const CFG = {
-    WORLD_W: 8000,
-    WORLD_H: 8000,
-    DAY_DURATION: 150,    // seconds
-    NIGHT_DURATION: 100,  // seconds
+    WORLD_W: 25000,
+    WORLD_H: 25000,
+    DAY_DURATION: 150,
+    NIGHT_DURATION: 100,
     PLAYER_SPEED: 200,
     PLAYER_HP: 100,
-    PLAYER_REGEN: 0.5,    // hp/sec during day
+    PLAYER_REGEN: 0.5,
     RESOURCE_COUNT: {
-        tree: 180, rock: 140, copper_ore: 110, iron_ore: 85, silver_ore: 65,
-        gold_ore: 50, platinum_ore: 38, titanium_ore: 28, cobalt_ore: 22,
-        mythril_ore: 16, adamantite_ore: 12, orichalcum_ore: 9,
-        luminite_ore: 7, voidcrystal_ore: 5, celestium_ore: 3,
+        tree: 600, rock: 450, copper_ore: 300, iron_ore: 200, silver_ore: 120,
+        gold_ore: 70, platinum_ore: 40, titanium_ore: 25, cobalt_ore: 16,
+        mythril_ore: 10, adamantite_ore: 7, orichalcum_ore: 5,
+        luminite_ore: 3, voidcrystal_ore: 2, celestium_ore: 1,
     },
     ENEMY_BASE_COUNT: 8,
     ENEMY_SCALE_PER_WAVE: 4,
     BUILD_GRID: 48,
     TURRET_RANGE: 250,
     TURRET_FIRE_RATE: 1.2,
+    BENCH_RANGE: 120,
 };
 
 const TIERS = [
@@ -33,7 +34,7 @@ const TIER_COLORS = {
     iron: '#5A7D9A',     silver: '#C0C0C0',   gold: '#FFD700',
     platinum: '#E5E4E2', titanium: '#878681',  cobalt: '#0047AB',
     mythril: '#00CED1',  adamantite: '#B040FF', orichalcum: '#FF6B9D',
-    luminite: '#FFFF66',  voidcrystal: '#1A0033', celestium: '#00FFCC',
+    luminite: '#FFFF66', voidcrystal: '#1A0033', celestium: '#00FFCC',
 };
 const TIER_NAMES = {
     wood: 'Wood',         stone: 'Stone',       copper: 'Copper',
@@ -69,10 +70,46 @@ const ENEMY_TYPES = {
 };
 
 const PET_TYPES = {
-    wolf:   { name: 'Shadow Wolf',    role: 'combat',          color: '#555', desc: 'Attacks nearby enemies' },
+    wolf:   { name: 'Shadow Wolf',    role: 'combat',          color: '#555',    desc: 'Attacks nearby enemies' },
     golem:  { name: 'Stone Golem',    role: 'repair_building', color: '#8a7a6a', desc: 'Repairs damaged buildings' },
-    sprite: { name: 'Arcane Sprite',  role: 'repair_tool',     color: '#7af', desc: 'Restores tool durability' },
-    beetle: { name: 'Harvest Beetle', role: 'harvest',         color: '#6a4', desc: 'Auto-harvests nearby resources' },
+    sprite: { name: 'Arcane Sprite',  role: 'repair_tool',     color: '#7af',    desc: 'Restores tool durability' },
+    beetle: { name: 'Harvest Beetle', role: 'harvest',         color: '#6a4',    desc: 'Auto-harvests nearby resources' },
+};
+
+// Crafting recipes: items you can make at a bench
+const RECIPES = {
+    // Armor - reduces damage taken
+    armor: {
+        name: 'Armor', icon: '🛡️',
+        desc: (ti) => `Reduces damage by ${10 + ti * 5}%`,
+        cost: (ti) => ({ resource: TIERS[Math.min(ti, 14)], amount: Math.floor(25 * Math.pow(1.6, ti)) }),
+        effect: (ti) => ({ damageReduction: 0.10 + ti * 0.05 }),
+    },
+    boots: {
+        name: 'Boots', icon: '👢',
+        desc: (ti) => `+${10 + ti * 8}% move speed`,
+        cost: (ti) => ({ resource: TIERS[Math.min(ti, 14)], amount: Math.floor(20 * Math.pow(1.6, ti)) }),
+        effect: (ti) => ({ speedBoost: 0.10 + ti * 0.08 }),
+    },
+    helmet: {
+        name: 'Helmet', icon: '⛑️',
+        desc: (ti) => `+${15 + ti * 10} max HP`,
+        cost: (ti) => ({ resource: TIERS[Math.min(ti, 14)], amount: Math.floor(22 * Math.pow(1.6, ti)) }),
+        effect: (ti) => ({ hpBoost: 15 + ti * 10 }),
+    },
+    ring: {
+        name: 'Ring of Light', icon: '💍',
+        desc: (ti) => `+${20 + ti * 15}% night vision`,
+        cost: (ti) => ({ resource: TIERS[Math.min(ti, 14)], amount: Math.floor(30 * Math.pow(1.7, ti)) }),
+        effect: (ti) => ({ lightBoost: 0.20 + ti * 0.15 }),
+    },
+    salve: {
+        name: 'Healing Salve', icon: '🧪',
+        desc: (ti) => `Heals ${20 + ti * 15} HP (consumable)`,
+        cost: (ti) => ({ resource: TIERS[Math.min(ti, 14)], amount: Math.floor(10 * Math.pow(1.5, ti)) }),
+        consumable: true,
+        effect: (ti) => ({ heal: 20 + ti * 15 }),
+    },
 };
 
 // ==================== GAME STATE ====================
@@ -93,6 +130,13 @@ const G = {
         gold: 0, platinum: 0, titanium: 0, cobalt: 0,
         mythril: 0, adamantite: 0, orichalcum: 0,
         luminite: 0, voidcrystal: 0, celestium: 0, exp: 0,
+        salve: 0,
+    },
+    equipment: {
+        armor: -1,   // -1 = none, 0+ = tier
+        boots: -1,
+        helmet: -1,
+        ring: -1,
     },
     tools: {
         pickaxe: { tier: 0, durability: 100, maxDurability: 100 },
@@ -112,6 +156,7 @@ const G = {
     selectedBuild: null,
     buildTier: 0,
     menuOpen: null,
+    nearBench: false,
     paused: false,
     running: false,
     lastTime: 0,
@@ -127,7 +172,6 @@ function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
 function lerp(a, b, t) { return a + (b - a) * t; }
 function rand(min, max) { return Math.random() * (max - min) + min; }
 function randInt(min, max) { return Math.floor(rand(min, max + 1)); }
-function circleCollide(a, ar, b, br) { return dist(a, b) < ar + br; }
 
 function tierIndex(tier) { return TIERS.indexOf(tier); }
 
@@ -137,7 +181,6 @@ function getUpgradeCost(currentTier) {
         const cost = Math.floor(15 * Math.pow(1.65, currentTier));
         return { resource: res, amount: cost };
     }
-    // Beyond tier 15, celestium with exponential scaling
     const cost = Math.floor(200 * Math.pow(1.8, currentTier - 14));
     return { resource: 'celestium', amount: cost };
 }
@@ -152,18 +195,144 @@ function canAfford(resource, amount) { return G.inventory[resource] >= amount; }
 function spend(resource, amount) { G.inventory[resource] -= amount; }
 
 function getBuildCost(type, tierIdx) {
+    if (type === 'bench') return { resource: 'wood', amount: 20, resource2: 'stone', amount2: 10 };
     const base = type === 'wall' ? 12 : 30;
     const res = TIERS[Math.min(tierIdx, 14)];
     const amount = Math.floor(base * Math.pow(1.65, tierIdx));
     return { resource: res, amount };
 }
 
+function canAffordBuild(type, tierIdx) {
+    const cost = getBuildCost(type, tierIdx);
+    if (type === 'bench') return canAfford(cost.resource, cost.amount) && canAfford(cost.resource2, cost.amount2);
+    return canAfford(cost.resource, cost.amount);
+}
+
+function spendBuild(type, tierIdx) {
+    const cost = getBuildCost(type, tierIdx);
+    spend(cost.resource, cost.amount);
+    if (cost.resource2) spend(cost.resource2, cost.amount2);
+}
+
 function getBuildHP(type, tierIdx) {
+    if (type === 'bench') return 200;
     if (type === 'wall') return 100 + tierIdx * 150;
     return 60 + tierIdx * 80;
 }
 
 function getTurretDamage(tierIdx) { return 8 + tierIdx * 7; }
+
+function getPlayerSpeed() {
+    let speed = CFG.PLAYER_SPEED;
+    if (G.equipment.boots >= 0) {
+        speed *= (1 + RECIPES.boots.effect(G.equipment.boots).speedBoost);
+    }
+    return speed;
+}
+
+function getPlayerMaxHp() {
+    let hp = CFG.PLAYER_HP;
+    if (G.equipment.helmet >= 0) {
+        hp += RECIPES.helmet.effect(G.equipment.helmet).hpBoost;
+    }
+    return hp;
+}
+
+function getDamageReduction() {
+    if (G.equipment.armor >= 0) return RECIPES.armor.effect(G.equipment.armor).damageReduction;
+    return 0;
+}
+
+function getLightBoost() {
+    if (G.equipment.ring >= 0) return RECIPES.ring.effect(G.equipment.ring).lightBoost;
+    return 0;
+}
+
+// ==================== SAVE / LOAD ====================
+function saveGame() {
+    const data = {
+        inventory: G.inventory,
+        equipment: G.equipment,
+        tools: G.tools,
+        dayNum: G.dayNum,
+        waveNum: G.waveNum,
+        kills: G.kills,
+        score: G.score,
+        player: { x: G.player.x, y: G.player.y, hp: G.player.hp },
+        buildings: G.buildings.filter(b => b.alive).map(b => ({
+            type: b.type, tierIdx: b.tierIdx, x: b.x, y: b.y, hp: b.hp, maxHp: b.maxHp,
+        })),
+        pets: G.pets.map(p => ({ type: p.type, level: p.level })),
+        version: 2,
+    };
+    try {
+        localStorage.setItem('surviveNightfall', JSON.stringify(data));
+        addFloatingText(G.player.x, G.player.y - 40, 'Game Saved!', '#4f4');
+    } catch (e) { /* storage full or unavailable */ }
+}
+
+function loadGame() {
+    try {
+        const raw = localStorage.getItem('surviveNightfall');
+        if (!raw) return false;
+        const data = JSON.parse(raw);
+        if (!data.version) return false;
+
+        // Restore inventory
+        for (const key of Object.keys(G.inventory)) {
+            if (data.inventory[key] !== undefined) G.inventory[key] = data.inventory[key];
+        }
+        // Equipment
+        if (data.equipment) {
+            for (const key of Object.keys(G.equipment)) {
+                if (data.equipment[key] !== undefined) G.equipment[key] = data.equipment[key];
+            }
+        }
+        // Tools
+        for (const key of Object.keys(G.tools)) {
+            if (data.tools[key]) Object.assign(G.tools[key], data.tools[key]);
+        }
+        G.dayNum = data.dayNum || 1;
+        G.waveNum = data.waveNum || 0;
+        G.kills = data.kills || 0;
+        G.score = data.score || 0;
+
+        if (data.player) {
+            G.player.x = data.player.x;
+            G.player.y = data.player.y;
+            G.player.hp = data.player.hp;
+            G.player.maxHp = getPlayerMaxHp();
+            G.camera.x = G.player.x;
+            G.camera.y = G.player.y;
+        }
+
+        // Buildings
+        if (data.buildings) {
+            G.buildings = data.buildings.map(b => ({
+                type: b.type, tierIdx: b.tierIdx, x: b.x, y: b.y,
+                hp: b.hp, maxHp: b.maxHp,
+                radius: b.type === 'wall' ? 22 : (b.type === 'bench' ? 20 : 18),
+                alive: true, shootCooldown: 0,
+            }));
+        }
+
+        // Pets
+        if (data.pets) {
+            G.pets = [];
+            for (const pd of data.pets) {
+                const pet = createPet(pd.type);
+                pet.level = pd.level;
+                G.pets.push(pet);
+            }
+        }
+
+        return true;
+    } catch (e) { return false; }
+}
+
+function deleteSave() {
+    localStorage.removeItem('surviveNightfall');
+}
 
 // ==================== PLAYER ====================
 function createPlayer() {
@@ -172,8 +341,8 @@ function createPlayer() {
         y: CFG.WORLD_H / 2,
         vx: 0, vy: 0,
         radius: 18,
-        hp: CFG.PLAYER_HP,
-        maxHp: CFG.PLAYER_HP,
+        hp: getPlayerMaxHp(),
+        maxHp: getPlayerMaxHp(),
         angle: 0,
         attackCooldown: 0,
         invincible: 0,
@@ -200,7 +369,7 @@ function generateWorld() {
             });
         }
     }
-    // Cluster higher-tier resources toward edges — higher tier = further out
+    // Cluster higher-tier resources toward edges
     for (const r of G.resources) {
         const cfg = RESOURCE_TYPES[r.type];
         const ti = tierIndex(cfg.tier);
@@ -208,7 +377,7 @@ function generateWorld() {
             const cx = CFG.WORLD_W / 2, cy = CFG.WORLD_H / 2;
             const dx = r.x - cx, dy = r.y - cy;
             const d = Math.hypot(dx, dy) || 1;
-            const push = 200 + ti * 180;
+            const push = 800 + ti * 500;
             r.x = clamp(r.x + (dx / d) * push, 50, CFG.WORLD_W - 50);
             r.y = clamp(r.y + (dy / d) * push, 50, CFG.WORLD_H - 50);
         }
@@ -221,14 +390,12 @@ function spawnWave() {
     G.waveActive = true;
     const count = CFG.ENEMY_BASE_COUNT + G.waveNum * CFG.ENEMY_SCALE_PER_WAVE;
     G.enemiesRemaining = count;
-
     for (let i = 0; i < count; i++) {
         setTimeout(() => spawnEnemy(), i * 300 + rand(0, 200));
     }
 }
 
 function spawnEnemy() {
-    // Pick type based on wave
     let type = 'basic';
     const r = Math.random();
     if (G.waveNum >= 2 && r < 0.25) type = 'fast';
@@ -239,7 +406,6 @@ function spawnEnemy() {
     const hpScale = 1 + (G.waveNum - 1) * 0.25;
     const dmgScale = 1 + (G.waveNum - 1) * 0.15;
 
-    // Spawn from edge
     let x, y;
     const side = Math.floor(Math.random() * 4);
     const px = G.player.x, py = G.player.y;
@@ -272,16 +438,11 @@ function spawnEnemy() {
 function createPet(type) {
     const cfg = PET_TYPES[type];
     return {
-        type,
-        name: cfg.name,
-        role: cfg.role,
-        color: cfg.color,
+        type, name: cfg.name, role: cfg.role, color: cfg.color,
         level: 1,
         x: G.player.x + rand(-40, 40),
         y: G.player.y + rand(-40, 40),
-        radius: 10,
-        cooldown: 0,
-        targetAngle: 0,
+        radius: 10, cooldown: 0, targetAngle: 0,
         orbitAngle: Math.random() * Math.PI * 2,
         orbitIndex: G.pets.length,
     };
@@ -296,7 +457,9 @@ function updatePlayer(dt) {
     const p = G.player;
     if (p.dead) return;
 
-    // Movement
+    // Update max HP from equipment
+    p.maxHp = getPlayerMaxHp();
+
     let mx = 0, my = 0;
     if (G.keys['w'] || G.keys['arrowup']) my -= 1;
     if (G.keys['s'] || G.keys['arrowdown']) my += 1;
@@ -305,23 +468,20 @@ function updatePlayer(dt) {
     const len = Math.hypot(mx, my) || 1;
     mx /= len; my /= len;
 
-    const speed = (G.keys['w'] || G.keys['s'] || G.keys['a'] || G.keys['d'] ||
-                   G.keys['arrowup'] || G.keys['arrowdown'] || G.keys['arrowleft'] || G.keys['arrowright'])
-        ? CFG.PLAYER_SPEED : 0;
+    const moving = G.keys['w'] || G.keys['s'] || G.keys['a'] || G.keys['d'] ||
+                   G.keys['arrowup'] || G.keys['arrowdown'] || G.keys['arrowleft'] || G.keys['arrowright'];
+    const speed = moving ? getPlayerSpeed() : 0;
     p.vx = mx * speed;
     p.vy = my * speed;
     p.x = clamp(p.x + p.vx * dt, p.radius, CFG.WORLD_W - p.radius);
     p.y = clamp(p.y + p.vy * dt, p.radius, CFG.WORLD_H - p.radius);
 
-    // Aim
     p.angle = Math.atan2(G.mouse.wy - p.y, G.mouse.wx - p.x);
 
-    // Regen during day
     if (!G.isNight && p.hp < p.maxHp) {
         p.hp = Math.min(p.maxHp, p.hp + CFG.PLAYER_REGEN * dt);
     }
 
-    // Attack cooldown
     if (p.attackCooldown > 0) p.attackCooldown -= dt;
     if (p.invincible > 0) p.invincible -= dt;
 
@@ -338,6 +498,15 @@ function updatePlayer(dt) {
         }
     }
 
+    // Check if near crafting bench
+    G.nearBench = false;
+    for (const b of G.buildings) {
+        if (b.alive && b.type === 'bench' && dist(p, b) < CFG.BENCH_RANGE) {
+            G.nearBench = true;
+            break;
+        }
+    }
+
     // Attack
     if (G.mouse.down && p.attackCooldown <= 0 && !G.buildMode && G.menuOpen === null) {
         performAttack();
@@ -346,12 +515,11 @@ function updatePlayer(dt) {
 
 function performAttack() {
     const slot = G.hotbarSlot;
-
-    if (slot === 0) { // Pickaxe - mine all ores
+    if (slot === 0) {
         attackResources('pickaxe', Object.keys(RESOURCE_TYPES).filter(k => k !== 'tree'));
-    } else if (slot === 1) { // Axe - chop trees
+    } else if (slot === 1) {
         attackResources('axe', ['tree']);
-    } else if (slot === 2) { // Sword - attack enemies
+    } else if (slot === 2) {
         attackEnemies();
     }
 }
@@ -366,7 +534,6 @@ function attackResources(tool, types) {
 
     p.attackCooldown = 0.45 / speed;
 
-    // Reduce durability
     if (G.tools[tool].durability > 0) {
         G.tools[tool].durability = Math.max(0, G.tools[tool].durability - 1);
     }
@@ -383,7 +550,7 @@ function attackResources(tool, types) {
 
             if (r.hp <= 0) {
                 r.alive = false;
-                r.respawnTimer = 30 + rand(10, 30);
+                r.respawnTimer = 45 + rand(15, 45);
                 const cfg = RESOURCE_TYPES[r.type];
                 const drop = cfg.drop + Math.floor(tier * 0.5);
                 G.inventory[cfg.tier] += drop;
@@ -391,13 +558,10 @@ function attackResources(tool, types) {
                 spawnParticles(r.x, r.y, cfg.color, 12);
                 G.score += drop;
             }
-            break; // Hit one at a time
+            break;
         }
     }
-
-    if (hit) {
-        spawnSwingParticle(p, range);
-    }
+    if (hit) spawnSwingParticle(p, range);
 }
 
 function attackEnemies() {
@@ -415,7 +579,6 @@ function attackEnemies() {
     }
 
     let hitAny = false;
-    // Swing arc: hit enemies in a cone in front
     for (const e of G.enemies) {
         const d = dist(p, e);
         if (d > range + e.radius) continue;
@@ -423,7 +586,7 @@ function attackEnemies() {
         let diff = a - p.angle;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
-        if (Math.abs(diff) > Math.PI / 3) continue; // 60 degree cone each side
+        if (Math.abs(diff) > Math.PI / 3) continue;
 
         const dmg = Math.floor(damage * durMult);
         e.hp -= dmg;
@@ -431,12 +594,9 @@ function attackEnemies() {
         addFloatingText(e.x, e.y - e.radius - 5, `-${dmg}`, '#ff4444');
         spawnParticles(e.x, e.y, '#a33', 5);
 
-        // Knockback
         const ka = angle(p, e);
-        e.x += Math.cos(ka) * knockback * 0.1;
-        e.y += Math.sin(ka) * knockback * 0.1;
-        e.x = clamp(e.x, 10, CFG.WORLD_W - 10);
-        e.y = clamp(e.y, 10, CFG.WORLD_H - 10);
+        e.x = clamp(e.x + Math.cos(ka) * knockback * 0.1, 10, CFG.WORLD_W - 10);
+        e.y = clamp(e.y + Math.sin(ka) * knockback * 0.1, 10, CFG.WORLD_H - 10);
 
         if (e.hp <= 0) {
             G.inventory.exp += e.xp;
@@ -446,13 +606,11 @@ function attackEnemies() {
             spawnParticles(e.x, e.y, e.color, 15);
         }
     }
-
     if (hitAny) spawnSwingParticle(p, range);
 }
 
 function updateEnemies(dt) {
     for (const e of G.enemies) {
-        // Find target: nearest building or player
         let target = G.player;
         let minD = dist(e, G.player);
 
@@ -462,7 +620,6 @@ function updateEnemies(dt) {
             if (d < minD) { minD = d; target = b; }
         }
 
-        // Move toward target
         const a = angle(e, target);
         const attackRange = e.radius + (target.radius || 18) + 5;
 
@@ -471,7 +628,6 @@ function updateEnemies(dt) {
             e.y += Math.sin(a) * e.speed * dt;
         }
 
-        // Avoid clumping with other enemies
         for (const other of G.enemies) {
             if (other === e) continue;
             const d = dist(e, other);
@@ -485,25 +641,17 @@ function updateEnemies(dt) {
         e.x = clamp(e.x, 10, CFG.WORLD_W - 10);
         e.y = clamp(e.y, 10, CFG.WORLD_H - 10);
 
-        // Attack
         e.attackCooldown -= dt;
         if (minD < attackRange && e.attackCooldown <= 0) {
             e.attackCooldown = 1;
-
             if (e.type === 'ranged' && minD > 40) {
-                // Shoot projectile
                 G.projectiles.push({
                     x: e.x, y: e.y,
-                    vx: Math.cos(a) * 200,
-                    vy: Math.sin(a) * 200,
-                    damage: e.damage,
-                    radius: 5,
-                    life: 3,
-                    from: 'enemy',
-                    color: '#a33',
+                    vx: Math.cos(a) * 200, vy: Math.sin(a) * 200,
+                    damage: e.damage, radius: 5, life: 3,
+                    from: 'enemy', color: '#a33',
                 });
             } else {
-                // Melee
                 if (target === G.player) {
                     damagePlayer(e.damage);
                 } else if (target.alive) {
@@ -515,7 +663,6 @@ function updateEnemies(dt) {
         }
     }
 
-    // Check if wave is done
     if (G.waveActive && G.enemies.length === 0) {
         G.waveActive = false;
         G.enemiesRemaining = 0;
@@ -525,24 +672,35 @@ function updateEnemies(dt) {
 function damagePlayer(dmg) {
     const p = G.player;
     if (p.invincible > 0 || p.dead) return;
-    p.hp -= dmg;
+    const reduced = Math.floor(dmg * (1 - getDamageReduction()));
+    p.hp -= reduced;
     p.invincible = 0.3;
     spawnParticles(p.x, p.y, '#f44', 6);
-    addFloatingText(p.x, p.y - 30, `-${dmg}`, '#ff0000');
+    addFloatingText(p.x, p.y - 30, `-${reduced}`, '#ff0000');
     if (p.hp <= 0) {
         p.dead = true;
         showDeathScreen();
     }
 }
 
+function useSalve() {
+    if (G.inventory.salve <= 0) return;
+    const p = G.player;
+    if (p.hp >= p.maxHp) return;
+    G.inventory.salve--;
+    // Heal based on best tier available (use tier from equipment or base)
+    const heal = 30;
+    p.hp = Math.min(p.maxHp, p.hp + heal);
+    addFloatingText(p.x, p.y - 30, `+${heal} HP`, '#4f4');
+    spawnParticles(p.x, p.y, '#4f4', 8);
+}
+
 function updateBuildings(dt) {
     for (const b of G.buildings) {
         if (!b.alive) continue;
-
         if (b.type === 'turret') {
             b.shootCooldown -= dt;
             if (b.shootCooldown <= 0 && G.enemies.length > 0) {
-                // Find nearest enemy in range
                 const maxRange = CFG.TURRET_RANGE + b.tierIdx * 30;
                 let nearest = null, minD = Infinity;
                 for (const e of G.enemies) {
@@ -555,11 +713,8 @@ function updateBuildings(dt) {
                     const dmg = getTurretDamage(b.tierIdx);
                     G.projectiles.push({
                         x: b.x, y: b.y,
-                        vx: Math.cos(a) * 350,
-                        vy: Math.sin(a) * 350,
-                        damage: dmg,
-                        radius: 4,
-                        life: 1.5,
+                        vx: Math.cos(a) * 350, vy: Math.sin(a) * 350,
+                        damage: dmg, radius: 4, life: 1.5,
                         from: 'turret',
                         color: TIER_COLORS[TIERS[Math.min(b.tierIdx, 14)]],
                     });
@@ -578,12 +733,10 @@ function updateProjectiles(dt) {
         proj.life -= dt;
 
         if (proj.from === 'enemy') {
-            // Hit player
             if (dist(proj, G.player) < proj.radius + G.player.radius) {
                 damagePlayer(proj.damage);
                 proj.life = 0;
             }
-            // Hit buildings
             for (const b of G.buildings) {
                 if (b.alive && dist(proj, b) < proj.radius + b.radius) {
                     b.hp -= proj.damage;
@@ -617,7 +770,6 @@ function updateProjectiles(dt) {
 
 function updatePets(dt) {
     for (const pet of G.pets) {
-        // Follow player with orbit
         pet.orbitAngle += dt * 1.5;
         const orbitDist = 50 + pet.orbitIndex * 25;
         const targetX = G.player.x + Math.cos(pet.orbitAngle) * orbitDist;
@@ -628,11 +780,8 @@ function updatePets(dt) {
         pet.cooldown -= dt;
         if (pet.cooldown > 0) continue;
 
-        const effectiveness = pet.level;
-
         switch (pet.role) {
             case 'combat': {
-                // Attack nearest enemy
                 let nearest = null, minD = 120 + pet.level * 20;
                 for (const e of G.enemies) {
                     const d = dist(pet, e);
@@ -693,7 +842,7 @@ function updatePets(dt) {
                     spawnParticles(nearest.x, nearest.y, RESOURCE_TYPES[nearest.type].color, 2);
                     if (nearest.hp <= 0) {
                         nearest.alive = false;
-                        nearest.respawnTimer = 30 + rand(10, 30);
+                        nearest.respawnTimer = 45 + rand(15, 45);
                         const cfg = RESOURCE_TYPES[nearest.type];
                         const drop = Math.floor(cfg.drop * 0.7);
                         G.inventory[cfg.tier] += drop;
@@ -709,6 +858,7 @@ function updatePets(dt) {
 }
 
 function updateDayNight(dt) {
+    const prevTime = G.time;
     G.time += dt;
     const cycleDuration = G.isNight ? CFG.NIGHT_DURATION : CFG.DAY_DURATION;
 
@@ -717,13 +867,14 @@ function updateDayNight(dt) {
         if (G.isNight) {
             G.isNight = false;
             G.dayNum++;
+            saveGame(); // Auto-save at dawn
         } else {
             G.isNight = true;
+            saveGame(); // Auto-save at dusk
             spawnWave();
         }
     }
 
-    // Update UI
     const pct = G.time / cycleDuration;
     const timeBar = document.getElementById('time-bar');
     const dayText = document.getElementById('day-text');
@@ -764,13 +915,8 @@ function updateResources(dt) {
 function spawnParticles(x, y, color, count) {
     for (let i = 0; i < count; i++) {
         G.particles.push({
-            x, y,
-            vx: rand(-80, 80),
-            vy: rand(-80, 80),
-            life: rand(0.3, 0.7),
-            maxLife: 0.7,
-            color,
-            radius: rand(2, 5),
+            x, y, vx: rand(-80, 80), vy: rand(-80, 80),
+            life: rand(0.3, 0.7), maxLife: 0.7, color, radius: rand(2, 5),
         });
     }
 }
@@ -782,12 +928,8 @@ function spawnSwingParticle(p, range) {
         G.particles.push({
             x: p.x + Math.cos(sa) * range * 0.7,
             y: p.y + Math.sin(sa) * range * 0.7,
-            vx: Math.cos(sa) * 60,
-            vy: Math.sin(sa) * 60,
-            life: 0.2,
-            maxLife: 0.2,
-            color: '#fff',
-            radius: 3,
+            vx: Math.cos(sa) * 60, vy: Math.sin(sa) * 60,
+            life: 0.2, maxLife: 0.2, color: '#fff', radius: 3,
         });
     }
 }
@@ -803,7 +945,6 @@ function updateParticles(dt) {
         p.life -= dt;
     }
     G.particles = G.particles.filter(p => p.life > 0);
-
     for (const ft of G.floatingTexts) {
         ft.y -= 30 * dt;
         ft.life -= dt;
@@ -818,33 +959,29 @@ function tryPlaceBuilding() {
     const gridX = Math.round(G.mouse.wx / CFG.BUILD_GRID) * CFG.BUILD_GRID;
     const gridY = Math.round(G.mouse.wy / CFG.BUILD_GRID) * CFG.BUILD_GRID;
 
-    // Check overlap with existing buildings
     for (const b of G.buildings) {
         if (b.alive && dist({ x: gridX, y: gridY }, b) < CFG.BUILD_GRID) return;
     }
 
-    // Check cost
-    const cost = getBuildCost(G.selectedBuild, G.buildTier);
-    if (!canAfford(cost.resource, cost.amount)) {
+    if (!canAffordBuild(G.selectedBuild, G.buildTier)) {
         addFloatingText(gridX, gridY - 20, 'Not enough resources!', '#f44');
         return;
     }
 
-    spend(cost.resource, cost.amount);
+    spendBuild(G.selectedBuild, G.buildTier);
     const hp = getBuildHP(G.selectedBuild, G.buildTier);
 
     G.buildings.push({
         type: G.selectedBuild,
         tierIdx: G.buildTier,
-        x: gridX,
-        y: gridY,
+        x: gridX, y: gridY,
         hp, maxHp: hp,
-        radius: G.selectedBuild === 'wall' ? 22 : 18,
+        radius: G.selectedBuild === 'wall' ? 22 : (G.selectedBuild === 'bench' ? 20 : 18),
         alive: true,
         shootCooldown: 0,
     });
 
-    spawnParticles(gridX, gridY, TIER_COLORS[TIERS[Math.min(G.buildTier, 14)]], 8);
+    spawnParticles(gridX, gridY, TIER_COLORS[TIERS[Math.min(G.buildTier, 14)]] || '#8B5E3C', 8);
 }
 
 // ==================== RENDERING ====================
@@ -857,38 +994,29 @@ function render() {
     ctx.save();
     ctx.translate(-cam.x + W / 2, -cam.y + H / 2);
 
-    // Background
     drawBackground(ctx, cam);
 
-    // Resources
     for (const r of G.resources) {
         if (!r.alive) continue;
         if (!isOnScreen(r, cam, r.radius + 30)) continue;
         drawResource(ctx, r);
     }
 
-    // Buildings
     for (const b of G.buildings) {
         if (!b.alive) continue;
         if (!isOnScreen(b, cam, 40)) continue;
         drawBuilding(ctx, b);
     }
 
-    // Enemies
     for (const e of G.enemies) {
         if (!isOnScreen(e, cam, 30)) continue;
         drawEnemy(ctx, e);
     }
 
-    // Pets
-    for (const pet of G.pets) {
-        drawPet(ctx, pet);
-    }
+    for (const pet of G.pets) drawPet(ctx, pet);
 
-    // Player
     if (!G.player.dead) drawPlayer(ctx);
 
-    // Projectiles
     for (const proj of G.projectiles) {
         ctx.fillStyle = proj.color;
         ctx.beginPath();
@@ -896,7 +1024,6 @@ function render() {
         ctx.fill();
     }
 
-    // Particles
     for (const p of G.particles) {
         ctx.globalAlpha = Math.min(1, p.life / p.maxLife);
         ctx.fillStyle = p.color;
@@ -906,7 +1033,6 @@ function render() {
     }
     ctx.globalAlpha = 1;
 
-    // Floating texts
     for (const ft of G.floatingTexts) {
         ctx.globalAlpha = Math.min(1, ft.life * 2);
         ctx.font = 'bold 14px Arial';
@@ -920,8 +1046,7 @@ function render() {
     if (G.buildMode && G.selectedBuild) {
         const gridX = Math.round(G.mouse.wx / CFG.BUILD_GRID) * CFG.BUILD_GRID;
         const gridY = Math.round(G.mouse.wy / CFG.BUILD_GRID) * CFG.BUILD_GRID;
-        const cost = getBuildCost(G.selectedBuild, G.buildTier);
-        const affordable = canAfford(cost.resource, cost.amount);
+        const affordable = canAffordBuild(G.selectedBuild, G.buildTier);
 
         ctx.globalAlpha = 0.5;
         ctx.fillStyle = affordable ? '#4f4' : '#f44';
@@ -931,12 +1056,17 @@ function render() {
         if (G.selectedBuild === 'wall') {
             ctx.fillRect(gridX - 22, gridY - 22, 44, 44);
             ctx.strokeRect(gridX - 22, gridY - 22, 44, 44);
+        } else if (G.selectedBuild === 'bench') {
+            ctx.fillRect(gridX - 20, gridY - 20, 40, 40);
+            ctx.strokeRect(gridX - 20, gridY - 20, 40, 40);
+            ctx.strokeStyle = 'rgba(255,255,100,0.3)';
+            ctx.beginPath();
+            ctx.arc(gridX, gridY, CFG.BENCH_RANGE, 0, Math.PI * 2);
+            ctx.stroke();
         } else {
             ctx.beginPath();
             ctx.arc(gridX, gridY, 18, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.stroke();
-            // Range circle
+            ctx.fill(); ctx.stroke();
             ctx.strokeStyle = 'rgba(255,255,100,0.3)';
             ctx.beginPath();
             ctx.arc(gridX, gridY, CFG.TURRET_RANGE + G.buildTier * 30, 0, Math.PI * 2);
@@ -947,17 +1077,16 @@ function render() {
 
     ctx.restore();
 
-    // Night overlay on top
+    // Night overlay
     const nightAlpha = G.isNight ? 0.35 : Math.max(0, (G.time / CFG.DAY_DURATION - 0.85) * 0.35 / 0.15);
     if (nightAlpha > 0) {
         ctx.fillStyle = `rgba(10, 5, 30, ${nightAlpha})`;
         ctx.fillRect(0, 0, W, H);
 
-        // Player light
         if (!G.player.dead) {
             const px = G.player.x - cam.x + W / 2;
             const py = G.player.y - cam.y + H / 2;
-            const lightRadius = 200 + G.dayNum * 10;
+            const lightRadius = (200 + G.dayNum * 10) * (1 + getLightBoost());
             const gradient = ctx.createRadialGradient(px, py, 0, px, py, lightRadius);
             gradient.addColorStop(0, `rgba(10, 5, 30, ${nightAlpha})`);
             gradient.addColorStop(1, 'rgba(10, 5, 30, 0)');
@@ -970,13 +1099,45 @@ function render() {
         }
     }
 
-    // Reset canvas state
     ctx.globalAlpha = 1;
     ctx.shadowBlur = 0;
 
-    // HUD updates
+    // Bench proximity indicator
+    if (G.nearBench && !G.player.dead) {
+        ctx.fillStyle = 'rgba(241,196,15,0.8)';
+        ctx.font = 'bold 14px Arial';
+        ctx.textAlign = 'center';
+        ctx.fillText('Press F to Craft', W / 2, H - 100);
+    }
+
+    // Salve indicator
+    if (G.inventory.salve > 0) {
+        ctx.fillStyle = 'rgba(255,255,255,0.7)';
+        ctx.font = '12px Arial';
+        ctx.textAlign = 'right';
+        ctx.fillText(`🧪 Salves: ${G.inventory.salve} (press Q)`, W - 20, H - 100);
+    }
+
+    // Equipment display
+    drawEquipmentHUD(ctx);
+
     updateHUD();
     renderMinimap();
+}
+
+function drawEquipmentHUD(ctx) {
+    const x = G.W - 15, y = 15;
+    ctx.textAlign = 'right';
+    ctx.font = '12px Arial';
+    let line = 0;
+    for (const [key, tier] of Object.entries(G.equipment)) {
+        if (tier < 0) continue;
+        const recipe = RECIPES[key];
+        const tierName = tier < TIERS.length ? TIER_NAMES[TIERS[tier]] : `Celestium +${tier - 14}`;
+        ctx.fillStyle = TIER_COLORS[TIERS[Math.min(tier, 14)]];
+        ctx.fillText(`${recipe.icon} ${tierName} ${recipe.name}`, x, y + line * 18);
+        line++;
+    }
 }
 
 function isOnScreen(obj, cam, margin) {
@@ -986,7 +1147,6 @@ function isOnScreen(obj, cam, margin) {
 }
 
 function drawBackground(ctx, cam) {
-    // Ground
     const startX = Math.floor((cam.x - G.W / 2) / 80) * 80;
     const startY = Math.floor((cam.y - G.H / 2) / 80) * 80;
     const endX = cam.x + G.W / 2 + 80;
@@ -995,7 +1155,6 @@ function drawBackground(ctx, cam) {
     ctx.fillStyle = G.isNight ? '#1a2a1a' : '#3a5a2a';
     ctx.fillRect(0, 0, CFG.WORLD_W, CFG.WORLD_H);
 
-    // Grid dots
     ctx.fillStyle = G.isNight ? 'rgba(255,255,255,0.03)' : 'rgba(255,255,255,0.06)';
     for (let x = startX; x < endX; x += 80) {
         for (let y = startY; y < endY; y += 80) {
@@ -1005,7 +1164,6 @@ function drawBackground(ctx, cam) {
         }
     }
 
-    // World border
     ctx.strokeStyle = '#f44';
     ctx.lineWidth = 4;
     ctx.strokeRect(0, 0, CFG.WORLD_W, CFG.WORLD_H);
@@ -1013,12 +1171,9 @@ function drawBackground(ctx, cam) {
 
 function drawResource(ctx, r) {
     const cfg = RESOURCE_TYPES[r.type];
-
     if (r.type === 'tree') {
-        // Trunk
         ctx.fillStyle = '#5a3a1a';
         ctx.fillRect(r.x - 4, r.y - 4, 8, 12);
-        // Canopy
         ctx.fillStyle = cfg.color;
         ctx.beginPath();
         ctx.arc(r.x, r.y - 8, r.radius, 0, Math.PI * 2);
@@ -1027,7 +1182,6 @@ function drawResource(ctx, r) {
         ctx.lineWidth = 2;
         ctx.stroke();
     } else {
-        // Ore/rock - polygonal shape
         ctx.fillStyle = cfg.color;
         ctx.beginPath();
         const sides = r.type === 'rock' ? 6 : 5;
@@ -1044,7 +1198,6 @@ function drawResource(ctx, r) {
         ctx.lineWidth = 2;
         ctx.stroke();
 
-        // Sparkle for high-tier
         const ti = tierIndex(cfg.tier);
         if (ti >= 3) {
             ctx.fillStyle = TIER_COLORS[cfg.tier];
@@ -1057,7 +1210,6 @@ function drawResource(ctx, r) {
                 ctx.fill();
             }
             ctx.globalAlpha = 1;
-            // Glow for ultra-high tier (10+)
             if (ti >= 10) {
                 ctx.shadowColor = TIER_COLORS[cfg.tier];
                 ctx.shadowBlur = 8 + (ti - 10) * 3;
@@ -1072,29 +1224,50 @@ function drawResource(ctx, r) {
         }
     }
 
-    // HP bar
     if (r.hp < r.maxHp) {
         const barW = r.radius * 2;
-        const barH = 4;
-        const bx = r.x - barW / 2;
-        const by = r.y + r.radius + 5;
         ctx.fillStyle = '#333';
-        ctx.fillRect(bx, by, barW, barH);
+        ctx.fillRect(r.x - barW / 2, r.y + r.radius + 5, barW, 4);
         ctx.fillStyle = '#4f4';
-        ctx.fillRect(bx, by, barW * (r.hp / r.maxHp), barH);
+        ctx.fillRect(r.x - barW / 2, r.y + r.radius + 5, barW * (r.hp / r.maxHp), 4);
     }
 }
 
 function drawBuilding(ctx, b) {
-    const tierColor = TIER_COLORS[TIERS[Math.min(b.tierIdx, 14)]];
+    const tierColor = TIER_COLORS[TIERS[Math.min(b.tierIdx, 14)]] || '#8B5E3C';
 
-    if (b.type === 'wall') {
+    if (b.type === 'bench') {
+        // Crafting bench - wooden table look
+        ctx.fillStyle = '#6B4226';
+        ctx.fillRect(b.x - 18, b.y - 18, 36, 36);
+        ctx.strokeStyle = '#4a2a10';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(b.x - 18, b.y - 18, 36, 36);
+        // Table top
+        ctx.fillStyle = '#8B5E3C';
+        ctx.fillRect(b.x - 20, b.y - 20, 40, 8);
+        // Anvil icon
+        ctx.fillStyle = '#aaa';
+        ctx.font = '16px Arial';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('⚒️', b.x, b.y + 2);
+        // Range indicator when player is nearby
+        if (dist(G.player, b) < CFG.BENCH_RANGE + 50) {
+            ctx.strokeStyle = 'rgba(241,196,15,0.2)';
+            ctx.lineWidth = 1;
+            ctx.setLineDash([4, 4]);
+            ctx.beginPath();
+            ctx.arc(b.x, b.y, CFG.BENCH_RANGE, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.setLineDash([]);
+        }
+    } else if (b.type === 'wall') {
         ctx.fillStyle = tierColor;
         ctx.fillRect(b.x - 22, b.y - 22, 44, 44);
         ctx.strokeStyle = 'rgba(0,0,0,0.4)';
         ctx.lineWidth = 2;
         ctx.strokeRect(b.x - 22, b.y - 22, 44, 44);
-        // Brick pattern
         ctx.strokeStyle = 'rgba(0,0,0,0.15)';
         ctx.lineWidth = 1;
         ctx.beginPath();
@@ -1104,7 +1277,6 @@ function drawBuilding(ctx, b) {
         ctx.moveTo(b.x + 11, b.y); ctx.lineTo(b.x + 11, b.y + 22);
         ctx.stroke();
     } else {
-        // Turret base
         ctx.fillStyle = '#444';
         ctx.beginPath();
         ctx.arc(b.x, b.y, 18, 0, Math.PI * 2);
@@ -1112,9 +1284,7 @@ function drawBuilding(ctx, b) {
         ctx.strokeStyle = tierColor;
         ctx.lineWidth = 3;
         ctx.stroke();
-        // Turret barrel - aim at nearest enemy
-        let aimAngle = 0;
-        let minD = Infinity;
+        let aimAngle = 0, minD = Infinity;
         for (const e of G.enemies) {
             const d = dist(b, e);
             if (d < minD) { minD = d; aimAngle = angle(b, e); }
@@ -1125,28 +1295,23 @@ function drawBuilding(ctx, b) {
         ctx.moveTo(b.x, b.y);
         ctx.lineTo(b.x + Math.cos(aimAngle) * 20, b.y + Math.sin(aimAngle) * 20);
         ctx.stroke();
-        // Center dot
         ctx.fillStyle = tierColor;
         ctx.beginPath();
         ctx.arc(b.x, b.y, 5, 0, Math.PI * 2);
         ctx.fill();
     }
 
-    // HP bar
     if (b.hp < b.maxHp) {
         const barW = 40;
-        const barH = 4;
-        const bx = b.x - barW / 2;
         const by = b.y - (b.type === 'wall' ? 28 : 24);
         ctx.fillStyle = '#333';
-        ctx.fillRect(bx, by, barW, barH);
+        ctx.fillRect(b.x - barW / 2, by, barW, 4);
         ctx.fillStyle = '#4f4';
-        ctx.fillRect(bx, by, barW * (b.hp / b.maxHp), barH);
+        ctx.fillRect(b.x - barW / 2, by, barW * (b.hp / b.maxHp), 4);
     }
 }
 
 function drawEnemy(ctx, e) {
-    // Body
     ctx.fillStyle = e.color;
     ctx.beginPath();
     ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2);
@@ -1155,7 +1320,6 @@ function drawEnemy(ctx, e) {
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    // Eyes
     const eyeAngle = angle(e, G.player);
     ctx.fillStyle = '#f44';
     for (let i = -1; i <= 1; i += 2) {
@@ -1166,7 +1330,6 @@ function drawEnemy(ctx, e) {
         ctx.fill();
     }
 
-    // Type indicator
     if (e.type === 'fast') {
         ctx.strokeStyle = '#fa0';
         ctx.lineWidth = 1;
@@ -1190,25 +1353,21 @@ function drawEnemy(ctx, e) {
         ctx.fill();
     }
 
-    // HP bar
     if (e.hp < e.maxHp) {
         const barW = e.radius * 2.5;
-        const barH = 3;
         ctx.fillStyle = '#333';
-        ctx.fillRect(e.x - barW/2, e.y - e.radius - 8, barW, barH);
+        ctx.fillRect(e.x - barW/2, e.y - e.radius - 8, barW, 3);
         ctx.fillStyle = '#f44';
-        ctx.fillRect(e.x - barW/2, e.y - e.radius - 8, barW * (e.hp / e.maxHp), barH);
+        ctx.fillRect(e.x - barW/2, e.y - e.radius - 8, barW * (e.hp / e.maxHp), 3);
     }
 }
 
 function drawPet(ctx, pet) {
-    // Shadow
     ctx.fillStyle = 'rgba(0,0,0,0.2)';
     ctx.beginPath();
     ctx.ellipse(pet.x, pet.y + 8, pet.radius, pet.radius * 0.4, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Body
     ctx.fillStyle = pet.color;
     ctx.beginPath();
     ctx.arc(pet.x, pet.y, pet.radius + pet.level, 0, Math.PI * 2);
@@ -1217,7 +1376,6 @@ function drawPet(ctx, pet) {
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
-    // Icon based on type
     ctx.fillStyle = '#fff';
     ctx.font = `${10 + pet.level}px Arial`;
     ctx.textAlign = 'center';
@@ -1225,7 +1383,6 @@ function drawPet(ctx, pet) {
     const icons = { wolf: '🐺', golem: '🗿', sprite: '✨', beetle: '🪲' };
     ctx.fillText(icons[pet.type] || '?', pet.x, pet.y);
 
-    // Level indicator
     ctx.font = 'bold 9px Arial';
     ctx.fillStyle = '#ff0';
     ctx.fillText(`Lv${pet.level}`, pet.x, pet.y - pet.radius - 6);
@@ -1234,14 +1391,24 @@ function drawPet(ctx, pet) {
 function drawPlayer(ctx) {
     const p = G.player;
 
-    // Shadow
     ctx.fillStyle = 'rgba(0,0,0,0.25)';
     ctx.beginPath();
     ctx.ellipse(p.x, p.y + 12, p.radius, p.radius * 0.4, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Body
     const flash = p.invincible > 0 && Math.floor(p.invincible * 10) % 2 === 0;
+
+    // Armor glow
+    if (G.equipment.armor >= 0) {
+        ctx.strokeStyle = TIER_COLORS[TIERS[Math.min(G.equipment.armor, 14)]];
+        ctx.lineWidth = 2;
+        ctx.globalAlpha = 0.3;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.radius + 4, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+    }
+
     ctx.fillStyle = flash ? '#fff' : '#3498db';
     ctx.beginPath();
     ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
@@ -1250,7 +1417,6 @@ function drawPlayer(ctx) {
     ctx.lineWidth = 3;
     ctx.stroke();
 
-    // Eyes
     const eyeDist = p.radius * 0.35;
     ctx.fillStyle = '#fff';
     for (let i = -1; i <= 1; i += 2) {
@@ -1266,7 +1432,6 @@ function drawPlayer(ctx) {
         ctx.fillStyle = '#fff';
     }
 
-    // Held item
     const slot = G.hotbarSlot;
     const toolTier = slot === 0 ? G.tools.pickaxe.tier : slot === 1 ? G.tools.axe.tier : G.tools.sword.tier;
     const tierColor = TIER_COLORS[TIERS[Math.min(toolTier, 14)]] || '#8B5E3C';
@@ -1282,8 +1447,7 @@ function drawPlayer(ctx) {
         ctx.lineTo(handX, handY);
         ctx.stroke();
 
-        // Tool head
-        if (slot === 0) { // Pickaxe
+        if (slot === 0) {
             ctx.strokeStyle = tierColor;
             ctx.lineWidth = 3;
             const pa = p.angle + Math.PI / 2;
@@ -1291,7 +1455,7 @@ function drawPlayer(ctx) {
             ctx.moveTo(handX + Math.cos(pa) * 7, handY + Math.sin(pa) * 7);
             ctx.lineTo(handX - Math.cos(pa) * 7, handY - Math.sin(pa) * 7);
             ctx.stroke();
-        } else if (slot === 1) { // Axe
+        } else if (slot === 1) {
             ctx.fillStyle = tierColor;
             ctx.beginPath();
             const aa = p.angle - Math.PI / 4;
@@ -1299,7 +1463,7 @@ function drawPlayer(ctx) {
             ctx.lineTo(handX + Math.cos(aa) * 8, handY + Math.sin(aa) * 8);
             ctx.lineTo(handX + Math.cos(p.angle) * 6, handY + Math.sin(p.angle) * 6);
             ctx.fill();
-        } else { // Sword
+        } else {
             ctx.strokeStyle = tierColor;
             ctx.lineWidth = 3;
             ctx.beginPath();
@@ -1312,12 +1476,10 @@ function drawPlayer(ctx) {
 
 function updateHUD() {
     const p = G.player;
-    // Health
     const hpPct = Math.max(0, p.hp / p.maxHp * 100);
     document.getElementById('health-bar').style.width = `${hpPct}%`;
     document.getElementById('health-text').textContent = `${Math.max(0, Math.round(p.hp))} / ${p.maxHp}`;
 
-    // Resources - dynamically update all tiers
     const resContainer = document.getElementById('resources');
     if (resContainer._built !== true) {
         resContainer.innerHTML = '';
@@ -1349,7 +1511,6 @@ function updateHUD() {
     }
     document.getElementById('res-exp').textContent = `⭐ ${G.inventory.exp}`;
 
-    // Hotbar names
     const slots = document.querySelectorAll('.hotbar-slot');
     const toolNames = [
         `Pickaxe T${G.tools.pickaxe.tier + 1}`,
@@ -1372,52 +1533,70 @@ function renderMinimap() {
     ctx.fillStyle = G.isNight ? '#111' : '#1a3a1a';
     ctx.fillRect(0, 0, w, h);
 
-    // Resources as dots
     for (const r of G.resources) {
         if (!r.alive) continue;
         ctx.fillStyle = RESOURCE_TYPES[r.type].color;
         ctx.fillRect(r.x * scale, r.y * scale, 2, 2);
     }
 
-    // Buildings
     ctx.fillStyle = '#88f';
     for (const b of G.buildings) {
         if (!b.alive) continue;
+        ctx.fillStyle = b.type === 'bench' ? '#fa0' : '#88f';
         ctx.fillRect(b.x * scale - 1, b.y * scale - 1, 3, 3);
     }
 
-    // Enemies
     ctx.fillStyle = '#f44';
     for (const e of G.enemies) {
         ctx.fillRect(e.x * scale - 1, e.y * scale - 1, 2, 2);
     }
 
-    // Player
     if (!G.player.dead) {
         ctx.fillStyle = '#4af';
         ctx.fillRect(G.player.x * scale - 2, G.player.y * scale - 2, 5, 5);
     }
 
-    // Camera viewport
     ctx.strokeStyle = 'rgba(255,255,255,0.4)';
     ctx.lineWidth = 1;
     ctx.strokeRect(
         (G.camera.x - G.W / 2) * scale,
         (G.camera.y - G.H / 2) * scale,
-        G.W * scale,
-        G.H * scale
+        G.W * scale, G.H * scale
     );
 }
 
 // ==================== MENUS ====================
 function openBuildMenu() {
     G.menuOpen = 'build';
-    const menu = document.getElementById('build-menu');
-    menu.classList.remove('hidden');
+    document.getElementById('build-menu').classList.remove('hidden');
 
     const opts = document.getElementById('build-options');
     opts.innerHTML = '';
 
+    // Crafting Bench option
+    const benchCost = getBuildCost('bench', 0);
+    const benchAfford = canAfford('wood', benchCost.amount) && canAfford('stone', benchCost.amount2);
+    const benchDiv = document.createElement('div');
+    benchDiv.className = `build-option ${benchAfford ? '' : 'option-locked'}`;
+    benchDiv.innerHTML = `
+        <div class="option-info">
+            <span class="option-name">⚒️ Crafting Bench</span>
+            <span class="option-stats">200 HP | Craft & upgrade tools near it</span>
+        </div>
+        <div class="option-action">
+            <span class="option-cost">${benchCost.amount} Wood + ${benchCost.amount2} Stone</span>
+        </div>
+    `;
+    benchDiv.onclick = () => {
+        if (!canAfford('wood', benchCost.amount) || !canAfford('stone', benchCost.amount2)) return;
+        G.selectedBuild = 'bench';
+        G.buildTier = 0;
+        G.buildMode = true;
+        closeMenus();
+    };
+    opts.appendChild(benchDiv);
+
+    // Walls and turrets
     for (const type of ['wall', 'turret']) {
         for (let ti = 0; ti <= Math.min(14, G.dayNum + 1); ti++) {
             const cost = getBuildCost(type, ti);
@@ -1449,12 +1628,23 @@ function openBuildMenu() {
 }
 
 function openUpgradeMenu() {
+    if (!G.nearBench) {
+        addFloatingText(G.player.x, G.player.y - 30, 'Need a Crafting Bench!', '#f44');
+        return;
+    }
     G.menuOpen = 'upgrade';
-    const menu = document.getElementById('upgrade-menu');
-    menu.classList.remove('hidden');
+    document.getElementById('upgrade-menu').classList.remove('hidden');
+    document.getElementById('upgrade-title').textContent = 'Crafting Bench';
 
     const opts = document.getElementById('upgrade-options');
     opts.innerHTML = '';
+
+    // === TOOL UPGRADES ===
+    const header1 = document.createElement('div');
+    header1.innerHTML = '<span style="color:#f1c40f;font-size:13px;font-weight:bold">— Tool Upgrades —</span>';
+    header1.style.textAlign = 'center';
+    header1.style.margin = '8px 0 4px';
+    opts.appendChild(header1);
 
     for (const [key, tool] of Object.entries(G.tools)) {
         const cost = getUpgradeCost(tool.tier);
@@ -1490,7 +1680,65 @@ function openUpgradeMenu() {
             tool.tier++;
             tool.maxDurability = 100 + tool.tier * 20;
             tool.durability = tool.maxDurability;
-            openUpgradeMenu(); // Refresh
+            openUpgradeMenu();
+        };
+        opts.appendChild(div);
+    }
+
+    // === EQUIPMENT CRAFTING ===
+    const header2 = document.createElement('div');
+    header2.innerHTML = '<span style="color:#f1c40f;font-size:13px;font-weight:bold">— Equipment —</span>';
+    header2.style.textAlign = 'center';
+    header2.style.margin = '12px 0 4px';
+    opts.appendChild(header2);
+
+    for (const [key, recipe] of Object.entries(RECIPES)) {
+        const currentTier = G.equipment[key] !== undefined ? G.equipment[key] : -1;
+        const nextTier = currentTier + 1;
+
+        if (nextTier > 14 && !recipe.consumable) continue; // Max tier for equipment
+
+        const cost = recipe.cost(nextTier);
+        const affordable = canAfford(cost.resource, cost.amount);
+        const desc = recipe.desc(nextTier);
+
+        let label;
+        if (recipe.consumable) {
+            label = `${recipe.icon} ${recipe.name}`;
+        } else if (currentTier < 0) {
+            label = `${recipe.icon} Craft ${TIER_NAMES[TIERS[nextTier]]} ${recipe.name}`;
+        } else {
+            const curName = TIER_NAMES[TIERS[Math.min(currentTier, 14)]];
+            const nxtName = TIER_NAMES[TIERS[Math.min(nextTier, 14)]];
+            label = `${recipe.icon} ${recipe.name} (${curName} → ${nxtName})`;
+        }
+
+        const div = document.createElement('div');
+        div.className = `upgrade-option ${affordable ? '' : 'option-locked'}`;
+        div.innerHTML = `
+            <div class="option-info">
+                <span class="option-name">${label}</span>
+                <span class="option-stats">${desc}</span>
+            </div>
+            <div class="option-action">
+                <span class="option-cost">${cost.amount} ${TIER_NAMES[cost.resource]}</span>
+            </div>
+        `;
+        div.onclick = () => {
+            const c = recipe.cost(nextTier);
+            if (!canAfford(c.resource, c.amount)) return;
+            spend(c.resource, c.amount);
+            if (recipe.consumable) {
+                if (key === 'salve') {
+                    G.inventory.salve++;
+                    addFloatingText(G.player.x, G.player.y - 30, '+1 Healing Salve', '#4f4');
+                }
+            } else {
+                G.equipment[key] = nextTier;
+                G.player.maxHp = getPlayerMaxHp();
+                if (key === 'helmet') G.player.hp = Math.min(G.player.hp, G.player.maxHp);
+            }
+            openUpgradeMenu();
         };
         opts.appendChild(div);
     }
@@ -1498,8 +1746,7 @@ function openUpgradeMenu() {
 
 function openPetMenu() {
     G.menuOpen = 'pet';
-    const menu = document.getElementById('pet-menu');
-    menu.classList.remove('hidden');
+    document.getElementById('pet-menu').classList.remove('hidden');
 
     const opts = document.getElementById('pet-options');
     opts.innerHTML = '';
@@ -1511,7 +1758,6 @@ function openPetMenu() {
         if (owned) {
             const cost = getPetUpgradeCost(owned.level + 1);
             const affordable = G.inventory.exp >= cost;
-
             div = document.createElement('div');
             div.className = `pet-option ${affordable ? '' : 'option-locked'}`;
             div.innerHTML = `
@@ -1532,7 +1778,6 @@ function openPetMenu() {
         } else {
             const cost = 30;
             const affordable = G.inventory.exp >= cost;
-
             div = document.createElement('div');
             div.className = `pet-option ${affordable ? '' : 'option-locked'}`;
             div.innerHTML = `
@@ -1560,6 +1805,18 @@ function closeMenus() {
     document.getElementById('build-menu').classList.add('hidden');
     document.getElementById('upgrade-menu').classList.add('hidden');
     document.getElementById('pet-menu').classList.add('hidden');
+    document.getElementById('pause-menu').classList.add('hidden');
+}
+
+function openPauseMenu() {
+    closeMenus();
+    G.menuOpen = 'pause';
+    document.getElementById('pause-menu').classList.remove('hidden');
+}
+
+function closePauseMenu() {
+    G.menuOpen = null;
+    document.getElementById('pause-menu').classList.add('hidden');
 }
 
 function showDeathScreen() {
@@ -1576,10 +1833,11 @@ function setupInput() {
 
         if (key === 'escape') {
             if (G.buildMode) { G.buildMode = false; G.selectedBuild = null; }
-            else closeMenus();
+            else if (G.menuOpen && G.menuOpen !== 'pause') closeMenus();
+            else if (G.menuOpen === 'pause') closePauseMenu();
+            else openPauseMenu();
         }
 
-        // Hotbar
         if (key >= '1' && key <= '5') {
             const slot = parseInt(key) - 1;
             G.hotbarSlot = slot;
@@ -1588,7 +1846,7 @@ function setupInput() {
             else { closeMenus(); G.buildMode = false; }
         }
 
-        if (key === 'e') {
+        if (key === 'e' || key === 'f') {
             if (G.menuOpen === 'upgrade') closeMenus();
             else { closeMenus(); openUpgradeMenu(); }
         }
@@ -1599,6 +1857,9 @@ function setupInput() {
         if (key === 'p') {
             if (G.menuOpen === 'pet') closeMenus();
             else { closeMenus(); openPetMenu(); }
+        }
+        if (key === 'q') {
+            useSalve();
         }
     });
 
@@ -1627,11 +1888,17 @@ function setupInput() {
 
     G.canvas.addEventListener('contextmenu', e => e.preventDefault());
 
-    // Close buttons
     document.getElementById('close-upgrade').onclick = closeMenus;
     document.getElementById('close-pet').onclick = closeMenus;
 
-    // Hotbar click
+    document.getElementById('pause-resume').onclick = closePauseMenu;
+    document.getElementById('pause-save').onclick = () => { saveGame(); closePauseMenu(); };
+    document.getElementById('pause-delete').onclick = () => {
+        deleteSave();
+        addFloatingText(G.player.x, G.player.y - 40, 'Save Deleted!', '#f44');
+        closePauseMenu();
+    };
+
     document.querySelectorAll('.hotbar-slot').forEach(slot => {
         slot.onclick = () => {
             const idx = parseInt(slot.dataset.slot);
@@ -1642,15 +1909,17 @@ function setupInput() {
         };
     });
 
-    // Start button
     document.getElementById('start-btn').onclick = () => {
         document.getElementById('instructions').classList.add('hidden');
         G.running = true;
         G.lastTime = performance.now();
+        // Try loading save
+        if (loadGame()) {
+            addFloatingText(G.player.x, G.player.y - 40, 'Save Loaded!', '#4f4');
+        }
         gameLoop();
     };
 
-    // Respawn
     document.getElementById('respawn-btn').onclick = () => {
         document.getElementById('death-screen').classList.add('hidden');
         G.player = createPlayer();
@@ -1658,7 +1927,6 @@ function setupInput() {
         G.waveActive = false;
         G.time = 0;
         G.isNight = false;
-        // Keep inventory, buildings, pets
     };
 }
 
@@ -1682,7 +1950,6 @@ function gameLoop(timestamp) {
     G.enemies = G.enemies.filter(e => e.hp > 0);
     updateParticles(G.dt);
 
-    // Camera follow
     G.camera.x = lerp(G.camera.x, G.player.x, G.dt * 6);
     G.camera.y = lerp(G.camera.y, G.player.y, G.dt * 6);
 
@@ -1710,7 +1977,6 @@ function init() {
     G.camera.x = G.player.x;
     G.camera.y = G.player.y;
     generateWorld();
-
     setupInput();
 }
 
