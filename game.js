@@ -1945,8 +1945,10 @@ function gameLoop(timestamp) {
         updateProjectiles(G.dt);
         updatePets(G.dt);
     }
-    updateDayNight(G.dt);
-    updateResources(G.dt);
+    if (G.menuOpen !== 'pause') {
+        updateDayNight(G.dt);
+        updateResources(G.dt);
+    }
     G.enemies = G.enemies.filter(e => e.hp > 0);
     updateParticles(G.dt);
 
